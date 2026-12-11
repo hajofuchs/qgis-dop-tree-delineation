@@ -275,7 +275,10 @@ dop_tree_delineation/
 ## License & citation
 
 This plugin is released under the MIT License (see `LICENSE` in the
-[repository](https://github.com/hajofuchs/qgis-dop-tree-delineation)). The upstream method
+[repository](https://github.com/hajofuchs/qgis-dop-tree-delineation)). 
+© HAWK Forest Monitoring Lab (Hans Fuchs)
+
+The upstream method
 is MIT-licensed as well. If you use this work, please cite:
 
 > Freudenberg, M., Magdon, P., Nölke, N. (2022). *Individual tree crown delineation in

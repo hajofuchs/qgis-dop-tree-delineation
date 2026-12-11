@@ -47,7 +47,10 @@ python -m unittest discover -s dop_tree_delineation/tests -v
 
 ## License and citation
 
-This plugin is released under the [MIT License](LICENSE). The upstream TreeCrownDelineation
+This plugin is released under the [MIT License](LICENSE).
+© HAWK Forest Monitoring Lab (Hans Fuchs)
+
+The upstream TreeCrownDelineation
 code is MIT-licensed as well. If you use the plugin, please cite:
 
 > Freudenberg, M., Magdon, P., Nölke, N. (2022). *Individual tree crown delineation in
