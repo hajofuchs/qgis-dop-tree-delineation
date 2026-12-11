@@ -1,0 +1,9 @@
+# Python dependencies for the DOP Tree Delineation QGIS plugin.
+#
+# Requirements are kept loose (no pinned versions) to minimise the risk of
+# conflicts with other plugins or with QGIS core libraries. numpy and GDAL are
+# intentionally omitted because they ship with QGIS.
+torch
+torchvision
+scipy
+scikit-image
