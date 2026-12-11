@@ -274,7 +274,9 @@ dop_tree_delineation/
 
 ## License & citation
 
-The upstream method is MIT-licensed. If you use this work, please cite:
+This plugin is released under the MIT License (see `LICENSE` in the
+[repository](https://github.com/hajofuchs/qgis-dop-tree-delineation)). The upstream method
+is MIT-licensed as well. If you use this work, please cite:
 
 > Freudenberg, M., Magdon, P., Nölke, N. (2022). *Individual tree crown delineation in
 > high-resolution remote sensing images based on U-Net.* Neural Computing and

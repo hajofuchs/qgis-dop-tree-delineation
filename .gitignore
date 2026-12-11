@@ -1,0 +1,17 @@
+# Built plugin archives (attach them to GitHub releases instead)
+dist/
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Model weights are downloaded at runtime, not versioned
+*.pt
+*.pth
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
