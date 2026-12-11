@@ -21,8 +21,17 @@ class DopTreeDelineationPlugin:
         self.action_download = None
         self.action_panel = None
         self.dock = None
+        # Running background tasks. QGIS only keeps the C++ side of a Python
+        # QgsTask alive, so the Python object must stay referenced until it ends.
+        self._install_task = None
+        self._download_task = None
         # Make previously installed dependencies importable before anything else.
         dependencies.ensure_on_path()
+
+    @staticmethod
+    def _log(message):
+        """pip / download output goes to View → Panels → Log Messages (thread-safe)."""
+        QgsMessageLog.logMessage(str(message), PLUGIN_TITLE, Qgis.Info)
 
     def initProcessing(self):
         """Create and register the Processing provider (idempotent).
@@ -143,6 +152,11 @@ class DopTreeDelineationPlugin:
 
     def install_dependencies(self):
         """Check/update dependencies (auto-detects CPU vs CUDA)."""
+        if self._install_task is not None:
+            self.iface.messageBar().pushInfo(
+                PLUGIN_TITLE, "The dependency installation is still running."
+            )
+            return
         missing = dependencies.missing_packages()
         if not missing:
             QMessageBox.information(
@@ -168,6 +182,7 @@ class DopTreeDelineationPlugin:
             return
 
         def on_done(success):
+            self._install_task = None
             if success:
                 self.iface.messageBar().pushSuccess(
                     "DOP Tree Delineation",
@@ -176,14 +191,23 @@ class DopTreeDelineationPlugin:
             else:
                 self.iface.messageBar().pushWarning(
                     "DOP Tree Delineation",
-                    "Dependency installation failed — see the Python console / log.",
+                    "Dependency installation failed — see View → Panels → Log Messages "
+                    f"({PLUGIN_TITLE}).",
                 )
 
-        task = dependencies.make_install_task(on_log=None, on_done=on_done)
-        QgsApplication.taskManager().addTask(task)
+        self._install_task = dependencies.make_install_task(on_log=self._log, on_done=on_done)
+        QgsApplication.taskManager().addTask(self._install_task)
+        self.iface.messageBar().pushInfo(
+            PLUGIN_TITLE,
+            "Installing dependencies in the background. This may take several minutes; "
+            f"progress: View → Panels → Log Messages ({PLUGIN_TITLE}).",
+        )
 
     def download_models(self):
         """Download the pretrained TreeCrownDelineation weights in the background."""
+        if self._download_task is not None:
+            self.iface.messageBar().pushInfo(PLUGIN_TITLE, "The model download is still running.")
+            return
         existing = model_download.available_models()
         dest = model_download.models_dir()
         msg = f"Pretrained models will be downloaded to:\n{dest}\n\n"
@@ -198,6 +222,7 @@ class DopTreeDelineationPlugin:
             return
 
         def on_done(success, models, error):
+            self._download_task = None
             if success:
                 self.iface.messageBar().pushSuccess(
                     "DOP Tree Delineation",
@@ -209,8 +234,8 @@ class DopTreeDelineationPlugin:
                     f"Model download failed: {error or 'unknown error'}.",
                 )
 
-        task = model_download.make_download_task(on_log=None, on_done=on_done)
-        QgsApplication.taskManager().addTask(task)
+        self._download_task = model_download.make_download_task(on_log=self._log, on_done=on_done)
+        QgsApplication.taskManager().addTask(self._download_task)
 
 
 
