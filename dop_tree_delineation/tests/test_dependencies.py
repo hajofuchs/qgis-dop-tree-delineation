@@ -173,66 +173,33 @@ class ModelDownloadTests(unittest.TestCase):
             self.assertFalse((dest / "readme.txt").exists())
 
 
-class PresetTests(unittest.TestCase):
-    """Validate the shared scenario presets without importing QGIS."""
+class InferenceDefaultsTests(unittest.TestCase):
+    """Without scenario presets, the config defaults must fit 4-band aerial orthophotos."""
 
-    @staticmethod
-    def _load_presets():
-        _spec2 = importlib.util.spec_from_file_location(
-            "dop_presets", _PKG_DIR / "core" / "presets.py"
-        )
-        mod = importlib.util.module_from_spec(_spec2)
-        sys.modules[_spec2.name] = mod
-        _spec2.loader.exec_module(mod)
-        return mod
-
-    @staticmethod
-    def _load_config_fields():
-        _spec3 = importlib.util.spec_from_file_location(
+    def test_defaults_use_rgb_nir_and_ndvi(self):
+        spec = importlib.util.spec_from_file_location(
             "dop_inference_cfg", _PKG_DIR / "core" / "inference.py"
         )
         # inference.py only needs stdlib at import time (heavy libs are lazy).
-        mod = importlib.util.module_from_spec(_spec3)
-        sys.modules[_spec3.name] = mod
-        _spec3.loader.exec_module(mod)
-        return mod.InferenceConfig
-
-    def test_preset_keys_are_valid_config_fields(self):
-        presets = self._load_presets()
-        fields = set(self._load_config_fields().__dataclass_fields__.keys())
-        self.assertTrue(presets.PRESET_CONFIGS)
-        for index, overrides in presets.PRESET_CONFIGS.items():
-            for key in overrides:
-                self.assertIn(
-                    key, fields,
-                    msg=f"Preset {index} sets unknown config field {key!r}",
-                )
-
-    def test_options_and_default_index_are_consistent(self):
-        presets = self._load_presets()
-        self.assertEqual(presets.PRESET_OPTIONS[0].split()[0], "Custom")
-        self.assertTrue(0 <= presets.DEFAULT_PRESET_INDEX < len(presets.PRESET_OPTIONS))
-        # Every non-custom option must have a config; index 0 must not.
-        self.assertNotIn(0, presets.PRESET_CONFIGS)
-        for i in range(1, len(presets.PRESET_OPTIONS)):
-            self.assertIn(i, presets.PRESET_CONFIGS)
-
-    def test_rgb_nir_preset_enables_ndvi_with_four_bands(self):
-        presets = self._load_presets()
-        self.assertTrue(presets.PRESET_CONFIGS[1]["use_ndvi"])
-        self.assertEqual(presets.PRESET_CONFIGS[1]["input_bands"], [1, 2, 3, 4])
-
-    def test_apply_preset_mutates_config_and_reports(self):
-        presets = self._load_presets()
-        Config = self._load_config_fields()
-        cfg = Config(raster_path="x.tif", model_paths=["m.pt"])
-        applied = presets.apply_preset(cfg, 1)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+        cfg = mod.InferenceConfig(raster_path="x.tif", model_paths=["m.pt"])
+        self.assertEqual(cfg.input_bands, [1, 2, 3, 4])
         self.assertTrue(cfg.use_ndvi)
-        self.assertTrue(any(a.startswith("use_ndvi=") for a in applied))
-        # Custom preset (index 0) changes nothing.
-        cfg2 = Config(raster_path="x.tif", model_paths=["m.pt"])
-        self.assertEqual(presets.apply_preset(cfg2, 0), [])
+        self.assertEqual((cfg.red_band, cfg.nir_band), (1, 4))
 
+    def test_rgb_raster_is_rejected_with_clear_message(self):
+        spec = importlib.util.spec_from_file_location(
+            "dop_inference_bands", _PKG_DIR / "core" / "inference.py"
+        )
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+        cfg = mod.InferenceConfig(raster_path="x.tif", model_paths=["m.pt"])
+        mod.check_band_count(cfg, 4)
+        with self.assertRaisesRegex(ValueError, "has 3 band.*band 4 is required.*NIR"):
+            mod.check_band_count(cfg, 3)
 
 if __name__ == "__main__":
     unittest.main()

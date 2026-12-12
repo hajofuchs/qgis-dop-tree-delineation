@@ -1,8 +1,7 @@
 """Tiled U-Net inference + polygon extraction for tree crown delineation.
 
-This module is intentionally GUI-agnostic. The Processing algorithm calls
-:func:`run_delineation` directly; the GUI path wraps it in a :class:`QgsTask`
-(see :mod:`..core.inference_task`).
+This module is intentionally GUI-agnostic: the Processing algorithm calls
+:func:`run_delineation` directly.
 
 Heavy scientific dependencies (torch, numpy, scipy/scikit-image, GDAL) are
 imported lazily inside functions so that merely importing this module — e.g. when
@@ -31,14 +30,15 @@ class InferenceConfig:
     use_ndvi: bool = True
     rescale_ndvi: bool = True
     divide_by: float = 255.0
-    min_dist: int = 5
+    min_dist: int = 7
     sigma: float = 2.0
     label_threshold: float = 0.5
     binary_threshold: float = 0.1
     tile_size: int = 1024
     overlap: int = 64
     device: str = "auto"
-    input_bands: List[int] = field(default_factory=lambda: [1, 2, 3])
+    # R, G, B, NIR of a 4-band aerial orthophoto, as the pretrained models expect
+    input_bands: List[int] = field(default_factory=lambda: [1, 2, 3, 4])
 
 
 def output_fields():
@@ -52,6 +52,33 @@ def output_fields():
     return fields
 
 
+def required_band_count(config) -> int:
+    """Highest 1-based band index the configuration reads from the raster."""
+    bands = list(config.input_bands)
+    if config.use_ndvi:
+        bands += [config.red_band, config.nir_band]
+    return max(bands)
+
+
+def check_band_count(config, band_count: int) -> None:
+    """Raise a ValueError with a clear message if the raster has too few bands."""
+    needed = required_band_count(config)
+    if band_count >= needed:
+        return
+    message = (
+        f"The input raster has {band_count} band(s), but band {needed} is required "
+        f"(bands used: {', '.join(map(str, config.input_bands))}"
+        + (f"; NDVI from red band {config.red_band} and NIR band {config.nir_band}" if config.use_ndvi else "")
+        + ")."
+    )
+    if band_count == 3:
+        message += (
+            " RGB images without a NIR band are not supported: the pretrained models "
+            "(tcd-20cm-RGBI) expect 4 bands R, G, B, NIR plus the NDVI computed from them."
+        )
+    raise ValueError(message)
+
+
 def _read_stack(config, feedback):
     """Read the input bands (and optional NDVI) into a float32 (C, H, W) array."""
     import numpy as np
@@ -61,6 +88,7 @@ def _read_stack(config, feedback):
     ds = gdal.Open(config.raster_path)
     if ds is None:
         raise RuntimeError(f"Could not open raster: {config.raster_path}")
+    check_band_count(config, ds.RasterCount)
 
     bands = list(config.input_bands)
     arrays = [ds.GetRasterBand(b).ReadAsArray().astype("float32") for b in bands]

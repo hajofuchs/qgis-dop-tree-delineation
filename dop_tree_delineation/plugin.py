@@ -1,30 +1,28 @@
-"""Main plugin class: registers the Processing provider with QGIS."""
+"""Main plugin class: Processing provider, Plugins menu, toolbar button and installers."""
 
 from qgis.core import Qgis, QgsApplication, QgsMessageLog
-from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import QAction, QMessageBox, QPushButton
 
+from .constants import ALGORITHM_ID, ALGORITHM_TITLE, LOGO_PATH, PLUGIN_TITLE, PROVIDER_ID
 from .core import dependencies
 from .core import model_download
-from .gui import LOGO_PATH, PLUGIN_TITLE
 from .provider import DopTreeDelineationProvider
 
 
 class DopTreeDelineationPlugin:
-    """Minimal plugin whose sole job is to (un)register the Processing provider."""
-
     def __init__(self, iface):
         self.iface = iface
         self.provider = None
-        self.action_install = None
-        self.action_download = None
-        self.action_panel = None
-        self.dock = None
+        self.actions = []
+        self.action_run = None
         # Running background tasks. QGIS only keeps the C++ side of a Python
         # QgsTask alive, so the Python object must stay referenced until it ends.
         self._install_task = None
         self._download_task = None
+        # Message bar items that are replaced by the next step of the installation
+        self._install_hint = None
+        self._install_wait = None
         # Make previously installed dependencies importable before anything else.
         dependencies.ensure_on_path()
 
@@ -38,11 +36,10 @@ class DopTreeDelineationPlugin:
 
         QGIS may call this automatically for plugins declaring
         ``hasProcessingProvider=yes`` in metadata.txt, in addition to the call
-        from :meth:`initGui`. Guard against registering the provider twice so a
-        restart never fails on a duplicate-provider error.
+        from :meth:`initGui`.
         """
         registry = QgsApplication.processingRegistry()
-        existing = registry.providerById("doptreedelineation")
+        existing = registry.providerById(PROVIDER_ID)
         if existing is not None:
             self.provider = existing
             return
@@ -50,62 +47,45 @@ class DopTreeDelineationPlugin:
         registry.addProvider(self.provider)
 
     def initGui(self):
-        """Called by QGIS when the plugin is loaded."""
-        # Add the menu entries first so they always appear, even if provider
-        # registration or the dependency check below runs into trouble.
         icon = QIcon(LOGO_PATH)
-        self.action_panel = QAction(
-            icon, "DOP tree delineation panel…", self.iface.mainWindow()
-        )
-        self.action_panel.triggered.connect(self.show_panel)
-        self.iface.addPluginToMenu(PLUGIN_TITLE, self.action_panel)
-
-        self.action_install = QAction(
-            "Check / install dependencies…", self.iface.mainWindow()
-        )
-        self.action_install.triggered.connect(self.install_dependencies)
-        self.iface.addPluginToMenu(PLUGIN_TITLE, self.action_install)
-
-        self.action_download = QAction(
-            "Download pretrained models…", self.iface.mainWindow()
-        )
-        self.action_download.triggered.connect(self.download_models)
-        self.iface.addPluginToMenu(PLUGIN_TITLE, self.action_download)
+        parent = self.iface.mainWindow()
+        self.action_run = QAction(icon, f"{ALGORITHM_TITLE}…", parent)
+        self.action_run.triggered.connect(self.open_algorithm)
+        install = QAction("Check / install dependencies…", parent)
+        install.triggered.connect(self.install_dependencies)
+        download = QAction("Download pretrained models…", parent)
+        download.triggered.connect(self.download_models)
+        self.actions = [self.action_run, install, download]
+        for action in self.actions:
+            self.iface.addPluginToMenu(PLUGIN_TITLE, action)
+        self.iface.addToolBarIcon(self.action_run)
         self._set_plugin_submenu_icon(icon)
 
         try:
             self.initProcessing()
         except Exception as exc:  # noqa: BLE001 - never let this hide the menu
             QgsMessageLog.logMessage(
-                f"Processing provider registration failed: {exc}",
-                "DOP Tree Delineation",
-                Qgis.Warning,
+                f"Processing provider registration failed: {exc}", PLUGIN_TITLE, Qgis.Warning
             )
 
         try:
-            self._maybe_prompt_for_dependencies()
+            if dependencies.missing_packages():
+                self._show_install_hint()
         except Exception as exc:  # noqa: BLE001 - never let this hide the menu
-            QgsMessageLog.logMessage(
-                f"Dependency check failed: {exc}",
-                "DOP Tree Delineation",
-                Qgis.Warning,
-            )
+            QgsMessageLog.logMessage(f"Dependency check failed: {exc}", PLUGIN_TITLE, Qgis.Warning)
 
     def unload(self):
-        """Called by QGIS when the plugin is unloaded."""
         if self.provider is not None:
             QgsApplication.processingRegistry().removeProvider(self.provider)
             self.provider = None
-        if self.dock is not None:
-            self.iface.removeDockWidget(self.dock)
-            self.dock.deleteLater()
-            self.dock = None
-        for action in (self.action_panel, self.action_install, self.action_download):
-            if action is not None:
-                self.iface.removePluginMenu(PLUGIN_TITLE, action)
-        self.action_panel = None
-        self.action_install = None
-        self.action_download = None
+        for action in self.actions:
+            self.iface.removePluginMenu(PLUGIN_TITLE, action)
+        if self.action_run is not None:
+            self.iface.removeToolBarIcon(self.action_run)
+        self.actions = []
+        self.action_run = None
+        self._pop_message("_install_hint")
+        self._pop_message("_install_wait")
 
     def _set_plugin_submenu_icon(self, icon):
         """Show the logo next to the plugin's submenu in the Plugins menu.
@@ -118,51 +98,53 @@ class DopTreeDelineationPlugin:
                 action.setIcon(icon)
                 break
 
-    def show_panel(self):
-        """Create (once) and show the interactive delineation dock."""
-        if self.dock is None:
-            from .gui.delineation_dock import DelineationDockWidget
+    def open_algorithm(self):
+        import processing
 
-            self.dock = DelineationDockWidget(self.iface, self.iface.mainWindow())
-            self.iface.addDockWidget(Qt.RightDockWidgetArea, self.dock)
-        self.dock.refresh_models()
-        self.dock.show()
-        self.dock.raise_()
+        processing.execAlgorithmDialog(ALGORITHM_ID, {})
 
-
-
-    def _maybe_prompt_for_dependencies(self):
-        """Show a non-blocking message-bar prompt if dependencies are missing."""
-        missing = dependencies.missing_packages()
-        if not missing:
+    # --- message bar -------------------------------------------------------
+    def _pop_message(self, attribute):
+        widget = getattr(self, attribute)
+        setattr(self, attribute, None)
+        if widget is None:
             return
+        try:
+            self.iface.messageBar().popWidget(widget)
+        except RuntimeError:  # already closed by the user
+            pass
 
-        _, torch_label = dependencies.torch_index_url()
-        button_flavor = "CUDA" if "cu" in torch_label.lower() or "CUDA" in torch_label else "CPU"
-        widget = self.iface.messageBar().createMessage(
-            "DOP Tree Delineation",
-            "Required packages are missing: "
-            + ", ".join(r.pip_name for r in missing),
+    def _show_install_hint(self):
+        bar = self.iface.messageBar()
+        widget = bar.createMessage(
+            PLUGIN_TITLE, "PyTorch and the other required packages are not installed yet."
         )
-        button = QPushButton(widget)
-        button.setText(f"Install now ({button_flavor})")
-        button.pressed.connect(self.install_dependencies)
+        button = QPushButton("Install dependencies…", widget)
+        button.clicked.connect(self.install_dependencies)
         widget.layout().addWidget(button)
-        self.iface.messageBar().pushWidget(widget, Qgis.Warning)
+        bar.pushWidget(widget, Qgis.Info)
+        self._install_hint = widget
 
+    def _show_install_wait(self, names):
+        bar = self.iface.messageBar()
+        widget = bar.createMessage(
+            PLUGIN_TITLE,
+            f"Installing {names} … please wait (several minutes).",
+        )
+        bar.pushWidget(widget, Qgis.Info)
+        self._install_wait = widget
+
+    # --- installers ---------------------------------------------------------
     def install_dependencies(self):
         """Check/update dependencies (auto-detects CPU vs CUDA)."""
         if self._install_task is not None:
-            self.iface.messageBar().pushInfo(
-                PLUGIN_TITLE, "The dependency installation is still running."
-            )
+            self.iface.messageBar().pushInfo(PLUGIN_TITLE, "The dependency installation is still running.")
             return
         missing = dependencies.missing_packages()
         if not missing:
+            self._pop_message("_install_hint")
             QMessageBox.information(
-                self.iface.mainWindow(),
-                "DOP Tree Delineation",
-                "All dependencies are already installed.",
+                self.iface.mainWindow(), PLUGIN_TITLE, "All dependencies are already installed."
             )
             return
 
@@ -183,25 +165,28 @@ class DopTreeDelineationPlugin:
 
         def on_done(success):
             self._install_task = None
+            self._pop_message("_install_wait")
             if success:
-                self.iface.messageBar().pushSuccess(
-                    "DOP Tree Delineation",
-                    "Dependencies installed. You can now run the delineation algorithm.",
+                self.iface.messageBar().pushMessage(
+                    PLUGIN_TITLE,
+                    f"Dependencies installed. You can now run {ALGORITHM_TITLE}.",
+                    Qgis.Success,
+                    10,
                 )
             else:
-                self.iface.messageBar().pushWarning(
-                    "DOP Tree Delineation",
+                self.iface.messageBar().pushMessage(
+                    PLUGIN_TITLE,
                     "Dependency installation failed — see View → Panels → Log Messages "
-                    f"({PLUGIN_TITLE}).",
+                    f"→ {PLUGIN_TITLE}.",
+                    Qgis.Critical,
+                    0,
                 )
+                self._show_install_hint()
 
+        self._pop_message("_install_hint")
+        self._show_install_wait(names)
         self._install_task = dependencies.make_install_task(on_log=self._log, on_done=on_done)
         QgsApplication.taskManager().addTask(self._install_task)
-        self.iface.messageBar().pushInfo(
-            PLUGIN_TITLE,
-            "Installing dependencies in the background. This may take several minutes; "
-            f"progress: View → Panels → Log Messages ({PLUGIN_TITLE}).",
-        )
 
     def download_models(self):
         """Download the pretrained TreeCrownDelineation weights in the background."""
@@ -215,27 +200,21 @@ class DopTreeDelineationPlugin:
             msg += f"{len(existing)} model file(s) are already present. "
         msg += "The download may be several hundred MB. Continue?"
 
-        reply = QMessageBox.question(
-            self.iface.mainWindow(), "Download pretrained models", msg
-        )
+        reply = QMessageBox.question(self.iface.mainWindow(), "Download pretrained models", msg)
         if reply != QMessageBox.Yes:
             return
 
         def on_done(success, models, error):
             self._download_task = None
             if success:
-                self.iface.messageBar().pushSuccess(
-                    "DOP Tree Delineation",
-                    f"Downloaded {len(models)} model file(s) to {dest}.",
+                self.iface.messageBar().pushMessage(
+                    PLUGIN_TITLE, f"Downloaded {len(models)} model file(s) to {dest}.", Qgis.Success, 10
                 )
             else:
-                self.iface.messageBar().pushWarning(
-                    "DOP Tree Delineation",
-                    f"Model download failed: {error or 'unknown error'}.",
+                self.iface.messageBar().pushMessage(
+                    PLUGIN_TITLE, f"Model download failed: {error or 'unknown error'}.", Qgis.Critical, 0
                 )
 
         self._download_task = model_download.make_download_task(on_log=self._log, on_done=on_done)
         QgsApplication.taskManager().addTask(self._download_task)
-
-
-
+        self.iface.messageBar().pushInfo(PLUGIN_TITLE, "Downloading the pretrained models in the background…")

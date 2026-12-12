@@ -1,3 +1,5 @@
+<img src="DOP_Tree_Delineation_Logo.png" alt="DOP Tree Delineation logo" width="120" align="right">
+
 # DOP Tree Delineation — QGIS Plugin
 
 A QGIS Processing plugin that wraps the
@@ -8,7 +10,7 @@ high-resolution optical imagery (e.g.  aerial digital orthophotos (DOP) RGB/RGB-
 
 ## Features
 
-- **Delineate tree crowns** Processing algorithm (Toolbox, Modeler, batch).
+- **DOP tree delineation** Processing algorithm (Toolbox, Modeler, batch).
 - Tiled PyTorch inference with overlap to bound memory on large scenes.
 - Optional **NDVI** band, configurable red/NIR indices, input scaling.
 - Model **ensembling** (average multiple TorchScript models).
@@ -137,7 +139,7 @@ QGIS** so the `startup.py` puts the new packages on `sys.path` for the plugin.
    - Windows: `%APPDATA%\QGIS\QGIS3\profiles\default\python\plugins\`
    - macOS: `~/Library/Application Support/QGIS/QGIS3/profiles/default/python/plugins/`
 2. Restart QGIS and enable **DOP Tree Delineation** in *Plugins → Manage and Install Plugins*.
-3. Find the algorithm under *Processing Toolbox → DOP Tree Delineation → Segmentation*.
+3. Find the algorithm under *Processing Toolbox → DOP tree delineation → DOP tree delineation*.
 
 ## Install & test on Windows 11 (step by step)
 
@@ -156,18 +158,18 @@ QGIS** so the `startup.py` puts the new packages on `sys.path` for the plugin.
    *Settings → Show also experimental plugins*, then tick **DOP Tree Delineation**.
    Startup/import errors appear in the Python Console (`Ctrl+Alt+P`).
 
-3. **Install dependencies.** *Plugins → DOP Tree Delineation → Check / install
-   dependencies…* and confirm. With **QPIP** installed this opens QPIP's dialog to
-   install `torch`, `torchvision`, `scipy` and `scikit-image`; otherwise the built-in
-   CPU-only installer puts them into your writable user profile (no admin needed).
+3. **Install dependencies.** If they are missing, a blue message with an **Install
+   dependencies…** button appears when QGIS starts; alternatively use *Plugins → DOP Tree
+   Delineation → Check / install dependencies…*. After confirming, a blue message asks you
+   to wait while `torch`, `torchvision`, `scipy` and `scikit-image` are installed into your
+   writable user profile (no admin needed); a green message confirms the installation.
 
 4. **Download the model.** *Plugins → DOP Tree Delineation → Download pretrained
    models…* → confirm.
 
-5. **Run it.** Either open *Plugins → DOP Tree Delineation → DOP tree delineation
-   panel…* (pick a raster, a model or **…** to browse a custom `.pt`, a scenario preset,
-   then **Run delineation**; **Cancel** stops it), or use *Processing Toolbox → DOP
-   Tree Delineation → Segmentation → Delineate tree crowns*.
+5. **Run it.** Click the logo button in the Plugins toolbar, use *Plugins → DOP Tree
+   Delineation → DOP tree delineation…*, or *Processing Toolbox → DOP tree delineation →
+   DOP tree delineation*. All three open the same Processing dialog.
 
 6. **Run the unit tests.** Open the **OSGeo4W Shell** (installed with QGIS) so you use
    QGIS's Python, then:
@@ -196,12 +198,12 @@ Run **Plugins → DOP Tree Delineation → Download pretrained models…**
 This downloads the official TreeCrownDelineation weights archive (`TCD_weights.zip`)
 from the upstream GWDG ownCloud share, extracts the TorchScript model files
 (`*.pt` / `*.pth`) into a `models/` folder inside the installed plugin
-(`dop_tree_delineation/models/`), and the **Delineate tree crowns** algorithm then
-pre-selects the first model automatically.
+(`dop_tree_delineation/models/`), and the **DOP tree delineation** algorithm then
+pre-selects the downloaded models automatically.
 
 > **These pretrained weights are for aerial digtal orthophotos only.** The archive
 > (`tcd-20cm-RGBI-v1.0`) was trained on ~20 cm RGBI aerial imagery, so it matches the
-> *Aerial photo – RGB* / *Aerial photo – RGB-NIR* scenario presets. For other sensors
+> algorithm's defaults (4 bands R, G, B, NIR; NDVI appended). For other sensors
 > or resolutions (e.g. satellite imagery) you will need to supply your own model via
 > the **Model file(s)** parameter.
 
@@ -212,41 +214,33 @@ files (separated by `;`) to ensemble them.
 
 ## Parameters
 
-| Parameter | Meaning |
-|---|---|
-| Input raster | RGB or RGB-NIR image |
-| Model file(s) | TorchScript `.pt` model(s); multiple = ensemble |
-| Scenario preset | One-click configuration for a given image type (see below) |
-| Red / NIR band | Band indices used to compute NDVI |
-| Append NDVI | Concatenate NDVI to the input stack |
-| Rescale NDVI | Map NDVI from −1..1 to 0..1 |
-| Divide input by | Scale factor (e.g. 255 for 8-bit) |
-| Min distance | Minimum spacing between crown seeds (pixels) |
-| Gaussian sigma | Smoothing of the distance transform |
-| Label / binary threshold | Thresholds for mask/marker generation |
-| Tile size / overlap | Tiling for memory-bounded inference |
-| Compute device | auto / cpu / cuda |
+| Parameter | Default | Meaning |
+|---|---|---|
+| Input raster | – | 4-band image, bands 1–4 = R, G, B, NIR |
+| Model file(s) | all downloaded models | TorchScript `.pt` model(s); multiple = ensemble |
+| Red / NIR band | 1 / 4 | Band indices used to compute NDVI |
+| Append NDVI | on | Concatenate NDVI to the input stack |
+| Rescale NDVI | on | Map NDVI from −1..1 to 0..1 |
+| Divide input by | 255 | Scale factor (255 for 8-bit) |
+| Min distance | 7 | Minimum spacing between crown seeds (pixels) |
+| Gaussian sigma | 2.0 | Smoothing of the distance transform |
+| Label / binary threshold | 0.5 / 0.1 | Thresholds for mask/marker generation |
+| Tile size / overlap | 1024 / 64 | Tiling for memory-bounded inference |
+| Compute device | auto | auto / cpu / cuda |
 
-### Scenario presets (GUI)
-
-The **Scenario preset** dropdown pre-configures the key options. Any preset other
-than *Custom* overrides the NDVI / band / input-scaling / min-distance / smoothing
-options at run time (the applied values are printed to the algorithm log):
-
-| Preset | Bands | NDVI | Divide by | Min dist | Sigma |
-|---|---|---|---|---|---|
-| Custom | dialog values | dialog | dialog | dialog | dialog |
-| Aerial photo – RGB (~5–15 cm, 8-bit) | 1,2,3 | off | 255 | 7 | 2.0 |
-| Aerial photo – RGB-NIR (~5–15 cm, 8-bit) | 1,2,3,4 | on | 255 | 7 | 2.0 |
+The defaults fit 8-bit aerial orthophotos with 4 bands (RGB-NIR, ≈ 5–20 cm) and the
+pretrained models. **RGB images (3 bands) are not supported:** the pretrained
+`tcd-20cm-RGBI` models have 5 input channels (R, G, B, NIR, NDVI), so a NIR band is
+required. With fewer bands than needed the algorithm stops with a clear error message.
 
 ### Example: aerial photographs
 
 1. Run **Plugins → DOP Tree Delineation → Download pretrained models…**.
-2. Load your 8-bit aerial orthophoto (e.g. 10 cm RGB or RGB-NIR).
-3. Open **Processing Toolbox → DOP Tree Delineation → Segmentation → Delineate tree crowns**.
-4. Set **Scenario preset** to *Aerial photo – RGB* (3-band) or *Aerial photo – RGB-NIR* (4-band).
-5. The model is pre-selected if you downloaded it; click **Run**. Crown polygons are
-   added to the project with `crown_id` and `area` attributes.
+2. Load your 8-bit aerial orthophoto (e.g. 10 cm RGB-NIR).
+3. Open **Processing Toolbox → DOP tree delineation → DOP tree delineation** (or the logo
+   button in the Plugins toolbar).
+4. The models are pre-selected if you downloaded them; keep the defaults and click **Run**.
+   Crown polygons are added to the project with `crown_id` and `area` attributes.
 
 ## Project structure
 
@@ -254,22 +248,18 @@ options at run time (the applied values are printed to the algorithm log):
 dop_tree_delineation/
 ├── __init__.py                 # classFactory entry point
 ├── metadata.txt                # QGIS plugin metadata
-├── plugin.py                   # registers the Processing provider
+├── constants.py                # plugin name, logo, provider / algorithm ids
+├── plugin.py                   # menu, toolbar button, installers, provider registration
 ├── provider.py                 # QgsProcessingProvider
 ├── algorithms/
 │   ├── __init__.py
-│   └── delineate_algorithm.py  # "Delineate tree crowns" algorithm
-├── gui/
-│   ├── __init__.py
-│   └── delineation_dock.py     # interactive dock: raster + model + preset + run
+│   └── delineate_algorithm.py  # "DOP tree delineation" algorithm
 └── core/
     ├── __init__.py
-    ├── dependencies.py         # bullet-proof CPU-only dependency installer
+    ├── dependencies.py         # dependency installer (CPU or CUDA PyTorch)
     ├── inference.py            # tiled inference + polygon extraction (GUI-agnostic)
-    ├── inference_task.py       # QgsTask wrapper for the interactive path
     ├── model_download.py       # download & extract pretrained weights
-    ├── model_utils.py          # TorchScript model loading / device resolution
-    └── presets.py              # shared scenario presets (algorithm + dock)
+    └── model_utils.py          # TorchScript model loading / device resolution
 ```
 
 ## License & citation

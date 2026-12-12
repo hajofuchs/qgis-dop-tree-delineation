@@ -7,9 +7,9 @@ high-resolution RGB / RGB-NIR imagery. It runs the U-Net model of
 [TreeCrownDelineation](https://github.com/AWF-GAUG/TreeCrownDelineation) (Freudenberg et al., 2022)
 in tiles and writes the tree crowns as polygons.
 
-- Processing algorithm **Delineate tree crowns** (Toolbox, Graphical Modeler, batch mode)
-- Interactive panel: *Plugins → DOP Tree Delineation → DOP tree delineation panel…*
-- Scenario presets for 8-bit aerial orthophotos (RGB / RGB-NIR, NDVI)
+- Processing algorithm **DOP tree delineation** (Toolbox, Graphical Modeler, batch mode),
+  also in *Plugins → DOP Tree Delineation* and as a button in the Plugins toolbar
+- Defaults for 8-bit aerial orthophotos with 4 bands (RGB-NIR, NDVI)
 - Model ensembles (several TorchScript models are averaged)
 - Built-in installer for PyTorch, torchvision, scipy and scikit-image (CPU or CUDA), isolated in
   the QGIS user profile and pinned to the numpy version shipped with QGIS
@@ -26,7 +26,7 @@ QGIS 3.28 or newer, including QGIS 4 (tested with QGIS 3.40, 3.44 and 4.4 on Win
 3. *Plugins → DOP Tree Delineation → Check / install dependencies…*
 4. *Plugins → DOP Tree Delineation → Download pretrained models…*
 
-Usage, parameters, presets, dependency handling and troubleshooting are described in the
+Usage, parameters, dependency handling and troubleshooting are described in the
 [plugin documentation](dop_tree_delineation/README.md).
 
 ## Repository layout
@@ -34,8 +34,7 @@ Usage, parameters, presets, dependency handling and troubleshooting are describe
 ```
 dop_tree_delineation/   the QGIS plugin (copy or link into <profile>/python/plugins/)
   algorithms/           Processing algorithm
-  core/                 inference, dependency installer, model download, presets
-  gui/                  interactive panel
+  core/                 inference, dependency installer, model download
   tests/                unit tests (no QGIS or PyTorch needed)
 ```
 

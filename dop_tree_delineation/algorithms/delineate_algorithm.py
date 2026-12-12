@@ -1,10 +1,10 @@
-"""The "Delineate Tree Crowns" Processing algorithm.
+"""The "DOP tree delineation" Processing algorithm.
 
 Wraps tiled U-Net inference (TreeCrownDelineation) as a QgsProcessingAlgorithm so it
 is available in the Processing Toolbox, the Graphical Modeler and batch mode.
 
 The heavy lifting (PyTorch inference + polygon extraction) lives in
-``core.inference`` so it can also be driven from a QgsTask in the GUI.
+``core.inference``.
 """
 
 from qgis.core import (
@@ -20,9 +20,9 @@ from qgis.core import (
     QgsProcessingParameterRasterLayer,
 )
 from qgis.core import QgsWkbTypes
+from qgis.PyQt.QtGui import QIcon
 
-from ..core.presets import DEFAULT_PRESET_INDEX, PRESET_CONFIGS, PRESET_OPTIONS
-from ..gui import PLUGIN_TITLE
+from ..constants import ALGORITHM_TITLE, LOGO_PATH, PLUGIN_TITLE
 
 
 class DelineateTreeCrownsAlgorithm(QgsProcessingAlgorithm):
@@ -42,15 +42,9 @@ class DelineateTreeCrownsAlgorithm(QgsProcessingAlgorithm):
     TILE_SIZE = "TILE_SIZE"
     OVERLAP = "OVERLAP"
     DEVICE = "DEVICE"
-    PRESET = "PRESET"
     OUTPUT = "OUTPUT"
 
     DEVICE_OPTIONS = ["auto", "cpu", "cuda"]
-
-    # Scenario presets live in the shared, QGIS-free core.presets module so the
-    # interactive dock widget and the unit tests can reuse them.
-    PRESET_OPTIONS = PRESET_OPTIONS
-    PRESET_CONFIGS = PRESET_CONFIGS
 
     def createInstance(self):
         return DelineateTreeCrownsAlgorithm()
@@ -75,45 +69,44 @@ class DelineateTreeCrownsAlgorithm(QgsProcessingAlgorithm):
         return "delineatetreecrowns"
 
     def displayName(self):
-        return "Delineate tree crowns"
+        return ALGORITHM_TITLE
 
     def group(self):
-        return "Segmentation"
+        return ""
 
     def groupId(self):
-        return "segmentation"
+        return ""
+
+    def icon(self):
+        return QIcon(LOGO_PATH)
 
     def shortHelpString(self):
-        custom, aerial = PRESET_OPTIONS[0], PRESET_OPTIONS[1]
         menu = f"Plugins \u2192 {PLUGIN_TITLE} \u2192"
         return (
             "Delineates individual tree crowns in a digital orthophoto (DOP) or another "
-            "RGB / RGB-NIR raster with the U-Net model of TreeCrownDelineation "
+            "RGB-NIR raster with the U-Net model of TreeCrownDelineation "
             "(Freudenberg et al., 2022) and writes them as polygons ('Tree crowns').\n\n"
             "MODEL FILE(S): one or more TorchScript models (.pt, loadable with "
             "torch.jit.load), pre-filled with all downloaded models. Several models are "
             "averaged (ensemble). Inference runs in tiles ('Tile size (pixels)', "
             "'Tile overlap (pixels)') to bound memory usage.\n\n"
-            f"SCENARIO PRESET: configures the key options for an image type. Any preset "
-            f"other than '{custom}' overrides 'Red band', 'NIR band (for NDVI)', "
-            "'Append NDVI to input bands', 'Rescale NDVI to 0..1', "
-            "'Divide input by (e.g. 255 for 8-bit)', "
-            "'Minimum distance between trees (pixels)' and 'Gaussian blur sigma (pixels)'.\n\n"
+            "INPUT: bands 1\u20134 are used as R, G, B, NIR. The defaults fit 8-bit aerial "
+            "orthophotos with 4 bands (\u2248 5\u201320 cm): 'Red band' 1, "
+            "'NIR band (for NDVI)' 4, 'Append NDVI to input bands' and "
+            "'Rescale NDVI to 0..1' on, 'Divide input by (e.g. 255 for 8-bit)' 255. "
+            "RGB images without a NIR band are not supported by the pretrained models.\n\n"
             "EXAMPLE \u2013 aerial orthophotos (DOP):\n"
             f"  1. {menu} Download pretrained models\u2026\n"
             "  2. Load the 8-bit DOP with 4 bands (RGB-NIR).\n"
-            f"  3. Scenario preset: '{aerial}'.\n"
-            "  4. Keep the pre-filled model file(s) and run.\n\n"
+            "  3. Keep the pre-filled model file(s) and the defaults, and run.\n\n"
             "Requires PyTorch, torchvision, scipy and scikit-image in the QGIS Python "
-            f"environment: {menu} Check / install dependencies\u2026\n\n"
-            f"The same workflow is available interactively in {menu} "
-            "DOP tree delineation panel\u2026"
+            f"environment: {menu} Check / install dependencies\u2026"
         )
 
     def initAlgorithm(self, config=None):
         self.addParameter(
             QgsProcessingParameterRasterLayer(
-                self.INPUT, "Input raster (RGB or RGB-NIR)"
+                self.INPUT, "Input raster (RGB-NIR, 4 bands)"
             )
         )
         self.addParameter(
@@ -123,14 +116,6 @@ class DelineateTreeCrownsAlgorithm(QgsProcessingAlgorithm):
                 behavior=QgsProcessingParameterFile.File,
                 fileFilter="PyTorch models (*.pt *.pth);;All files (*.*)",
                 defaultValue=self._default_model_path(),
-            )
-        )
-        self.addParameter(
-            QgsProcessingParameterEnum(
-                self.PRESET,
-                "Scenario preset (overrides the options below unless 'Custom')",
-                options=self.PRESET_OPTIONS,
-                defaultValue=DEFAULT_PRESET_INDEX,
             )
         )
         self.addParameter(
@@ -163,7 +148,7 @@ class DelineateTreeCrownsAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.MIN_DIST, "Minimum distance between trees (pixels)",
-                type=QgsProcessingParameterNumber.Integer, defaultValue=5, minValue=1,
+                type=QgsProcessingParameterNumber.Integer, defaultValue=7, minValue=1,
             )
         )
         self.addParameter(
@@ -215,7 +200,12 @@ class DelineateTreeCrownsAlgorithm(QgsProcessingAlgorithm):
         try:
             from ..core import dependencies
             dependencies.ensure_on_path()
-            from ..core.inference import InferenceConfig, output_fields, run_delineation
+            from ..core.inference import (
+                InferenceConfig,
+                check_band_count,
+                output_fields,
+                run_delineation,
+            )
         except ImportError as exc:  # pragma: no cover - depends on user env
             raise QgsProcessingException(
                 "Could not import the inference backend. Install the required "
@@ -250,17 +240,10 @@ class DelineateTreeCrownsAlgorithm(QgsProcessingAlgorithm):
             overlap=self.parameterAsInt(parameters, self.OVERLAP, context),
             device=self.DEVICE_OPTIONS[self.parameterAsEnum(parameters, self.DEVICE, context)],
         )
-
-        # Apply a scenario preset (unless "Custom"), overriding the relevant options.
-        from ..core.presets import apply_preset
-
-        preset_index = self.parameterAsEnum(parameters, self.PRESET, context)
-        applied = apply_preset(config, preset_index)
-        if applied:
-            feedback.pushInfo(
-                f"Applied preset '{self.PRESET_OPTIONS[preset_index]}': "
-                + ", ".join(applied)
-            )
+        try:
+            check_band_count(config, raster.bandCount())
+        except ValueError as exc:
+            raise QgsProcessingException(str(exc))
 
         sink, dest_id = self.parameterAsSink(
             parameters, self.OUTPUT, context,
